@@ -273,6 +273,16 @@ pub struct Iter {
 /// [set of `Value`s added to a `Span`]: super::subscriber::Subscriber::record
 /// [`Event`]: super::event::Event
 pub trait Visit {
+    /// Visits a value implementing `serde::Serialize`.
+    ///
+    /// Visitors that do not support structured serialization record the value
+    /// using its `fmt::Debug` implementation.
+    #[cfg(feature = "serde")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+    fn record_serde(&mut self, field: &Field, value: &SerdeValue<'_>) {
+        self.record_debug(field, value)
+    }
+
     /// Visits an arbitrary type implementing the [`valuable`] crate's `Valuable` trait.
     ///
     /// [`valuable`]: https://docs.rs/valuable
@@ -363,6 +373,14 @@ pub struct DisplayValue<T: fmt::Display>(T);
 #[derive(Clone)]
 pub struct DebugValue<T: fmt::Debug>(T);
 
+/// A `Value` which can be recorded using `serde::Serialize`.
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub struct SerdeValue<'a> {
+    value: &'a dyn erased_serde::Serialize,
+    debug: &'a dyn fmt::Debug,
+}
+
 /// Wraps a type implementing `fmt::Display` as a `Value` that can be
 /// recorded using its `Display` implementation.
 pub fn display<T>(t: T) -> DisplayValue<T>
@@ -379,6 +397,28 @@ where
     T: fmt::Debug,
 {
     DebugValue(t)
+}
+
+/// Wraps a value implementing `serde::Serialize` and `fmt::Debug` as a
+/// structured field value.
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub fn serde<T>(value: &T) -> SerdeValue<'_>
+where
+    T: erased_serde::Serialize + fmt::Debug,
+{
+    SerdeValue {
+        value,
+        debug: value,
+    }
+}
+
+#[cfg(feature = "serde")]
+impl SerdeValue<'_> {
+    /// Returns this value as an object-safe `serde::Serialize` trait object.
+    pub fn as_serialize(&self) -> &dyn erased_serde::Serialize {
+        self.value
+    }
 }
 
 /// Wraps a type implementing [`Valuable`] as a `Value` that
@@ -753,6 +793,25 @@ where
 impl<T: fmt::Debug> fmt::Debug for DebugValue<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+// ===== impl SerdeValue =====
+
+#[cfg(feature = "serde")]
+impl crate::sealed::Sealed for SerdeValue<'_> {}
+
+#[cfg(feature = "serde")]
+impl Value for SerdeValue<'_> {
+    fn record(&self, key: &Field, visitor: &mut dyn Visit) {
+        visitor.record_serde(key, self)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl fmt::Debug for SerdeValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.debug.fmt(f)
     }
 }
 

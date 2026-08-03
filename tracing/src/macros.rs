@@ -133,9 +133,10 @@ macro_rules! span {
 /// Records multiple values on a span in a single call. As with recording
 /// individual values, all fields must be declared when the span is created.
 ///
-/// This macro supports two optional sigils:
+/// This macro supports three optional sigils:
 /// - `%` uses the Display implementation.
 /// - `?` uses the Debug implementation.
+/// - `@` uses the Serde implementation when the `serde` feature is enabled.
 ///
 /// For more details, see the [top-level documentation][lib].
 ///
@@ -151,7 +152,7 @@ macro_rules! span {
 #[macro_export]
 macro_rules! record_all {
     ($span:expr, $($fields:tt)*) => {
-        if let Some(meta) = $span.metadata() {
+        if let $crate::__macro_support::Option::Some(meta) = $span.metadata() {
             $span.record_all(&$crate::valueset!(
                 meta.fields(),
                 $($fields)*
@@ -2811,6 +2812,136 @@ macro_rules! level_enabled {
 
 #[doc(hidden)]
 #[macro_export]
+macro_rules! __tracing_normalize_fields {
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+ = @$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+ = $crate::field::serde(&$value),]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $key:tt = @$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $key = $crate::field::serde(&$value),]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+ = @$value:expr; @end) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+ = $crate::field::serde(&$value)]
+            ; @end
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $key:tt = @$value:expr; @end) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $key = $crate::field::serde(&$value)]
+            ; @end
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+ = ?$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+ = ?$value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $key:tt = ?$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $key = ?$value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+ = %$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+ = %$value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $key:tt = %$value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $key = %$value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+ = $value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+ = $value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $key:tt = $value:expr, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $key = $value,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] ?$($key:ident).+, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* ?$($key).+,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] %$($key:ident).+, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* %$($key).+,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] @$($key:ident).+, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* @$($key).+,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $($key:ident).+, $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $($key).+,]
+            $($rest)*
+        )
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] ; @end) => {
+        $crate::__tracing_normalize_fields!(@ finish $mode ($($prefix)*) [$($out)*])
+    };
+    (@ $mode:ident ($($prefix:tt)*) [$($out:tt)*] $next:tt $($rest:tt)*) => {
+        $crate::__tracing_normalize_fields!(
+            @ $mode ($($prefix)*)
+            [$($out)* $next]
+            $($rest)*
+        )
+    };
+    (@ finish valueset_all ($fields:expr) [$($out:tt)*]) => {{
+        #[allow(unused_imports)]
+        // This import statement CANNOT be removed as it will break existing use cases.
+        // See #831, #2332, #3424 for the last times we tried.
+        use $crate::field::{debug, display, Value};
+        $fields.value_set_all($crate::valueset_all!(@ { }, $($out)*))
+    }};
+    (@ finish valueset ($fields:expr) [$($out:tt)*]) => {{
+        #[allow(unused_imports)]
+        // This import statement CANNOT be removed as it will break existing use cases.
+        // See #831, #2332, #3424 for the last times we tried.
+        use $crate::field::{debug, display, Value};
+        $fields.value_set($crate::valueset!(@ $fields, { }, $($out)*))
+    }};
+    (@ finish fieldset () [$($out:tt)*]) => {
+        $crate::fieldset!(@ { } $($out)*,)
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! valueset_all {
 
     // === base case ===
@@ -2861,6 +2992,12 @@ macro_rules! valueset_all {
             $($rest)*
         )
     };
+    (@ { $(,)* $($out:expr),* }, @$($k:ident).+, $($rest:tt)*) => {
+        $crate::valueset_all!(
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::serde(&$($k).+) as &dyn $crate::field::Value)) },
+            $($rest)*
+        )
+    };
     (@ { $(,)* $($out:expr),* }, $($k:ident).+ = ?$val:expr) => {
         $crate::valueset_all!(
             @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
@@ -2889,6 +3026,11 @@ macro_rules! valueset_all {
     (@ { $(,)* $($out:expr),* }, %$($k:ident).+) => {
         $crate::valueset_all!(
             @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::display(&$($k).+) as &dyn $crate::field::Value)) },
+        )
+    };
+    (@ { $(,)* $($out:expr),* }, @$($k:ident).+) => {
+        $crate::valueset_all!(
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::serde(&$($k).+) as &dyn $crate::field::Value)) },
         )
     };
 
@@ -2930,35 +3072,35 @@ macro_rules! valueset_all {
     // Handle constant names
     (@ { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = ?$val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::debug(&$val) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = %$val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::field::display(&$val) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
         )
     };
 
@@ -2969,16 +3111,7 @@ macro_rules! valueset_all {
 
     // === entry ===
     ($fields:expr, $($kvs:tt)+) => {
-        {
-            #[allow(unused_imports)]
-            // This import statement CANNOT be removed as it will break existing use cases.
-            // See #831, #2332, #3424 for the last times we tried.
-            use $crate::field::{debug, display, Value};
-            $fields.value_set_all($crate::valueset_all!(
-                @ { },
-                $($kvs)+
-            ))
-        }
+        $crate::__tracing_normalize_fields!(@ valueset_all ($fields) [] $($kvs)+; @end)
     };
     ($fields:expr,) => {
         {
@@ -3039,6 +3172,12 @@ macro_rules! valueset {
             $($rest)*
         )
     };
+    (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, @$($k:ident).+, $($rest:tt)*) => {
+        $crate::valueset!(
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::field::serde(&$($k).+)) },
+            $($rest)*
+        )
+    };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = ?$val:expr) => {
         $crate::valueset!(
             @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::field::debug(&$val)) },
@@ -3067,6 +3206,11 @@ macro_rules! valueset {
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, %$($k:ident).+) => {
         $crate::valueset!(
             @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::field::display(&$($k).+)) },
+        )
+    };
+    (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, @$($k:ident).+) => {
+        $crate::valueset!(
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::field::serde(&$($k).+)) },
         )
     };
 
@@ -3142,16 +3286,7 @@ macro_rules! valueset {
 
     // === entry ===
     ($fields:expr, $($kvs:tt)+) => {
-        {
-            #[allow(unused_imports)]
-            // This import statement CANNOT be removed as it will break existing use cases.
-            // See #831, #2332, #3424 for the last times we tried.
-            use $crate::field::{debug, display, Value};
-            $fields.value_set($crate::valueset!(
-                @ $fields, { },
-                $($kvs)+
-            ))
-        }
+        $crate::__tracing_normalize_fields!(@ valueset ($fields) [] $($kvs)+; @end)
     };
     ($fields:expr,) => {
         {
@@ -3189,6 +3324,9 @@ macro_rules! fieldset {
     (@ { $(,)* $($out:expr),* } %$($k:ident).+, $($rest:tt)*) => {
         $crate::fieldset!(@ { $($out),*, $crate::__tracing_stringify!($($k).+) } $($rest)*)
     };
+    (@ { $(,)* $($out:expr),* } @$($k:ident).+, $($rest:tt)*) => {
+        $crate::fieldset!(@ { $($out),*, $crate::__tracing_stringify!($($k).+) } $($rest)*)
+    };
     (@ { $(,)* $($out:expr),* } $($k:ident).+, $($rest:tt)*) => {
         $crate::fieldset!(@ { $($out),*, $crate::__tracing_stringify!($($k).+) } $($rest)*)
     };
@@ -3222,7 +3360,7 @@ macro_rules! fieldset {
 
     // == entry ==
     ($($args:tt)*) => {
-        $crate::fieldset!(@ { } $($args)*,)
+        $crate::__tracing_normalize_fields!(@ fieldset () [] $($args)*; @end)
     };
 
 }

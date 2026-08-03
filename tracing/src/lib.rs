@@ -373,7 +373,23 @@
 //! # }
 //! ```
 //!
-//! The `%` and `?` sigils may also be used with local variable shorthand:
+//! When the `serde` feature is enabled, the `@` sigil records a value using
+//! its [`serde::Serialize`](https://docs.rs/serde/latest/serde/trait.Serialize.html)
+//! implementation while retaining `fmt::Debug` as a
+//! fallback for subscribers that do not support serde values:
+//! ```
+//! # use tracing::{event, Level};
+//! # fn main() {
+//! # #[cfg(feature = "serde")]
+//! # {
+//! let values = vec![1, 2, 3];
+//! event!(Level::TRACE, values = @values);
+//! event!(Level::TRACE, inline = @vec![4, 5, 6]);
+//! # }
+//! # }
+//! ```
+//!
+//! The `%`, `?`, and `@` sigils may also be used with local variable shorthand:
 //!
 //! ```
 //! # use tracing::{event, Level};

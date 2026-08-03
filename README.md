@@ -1,3 +1,15 @@
+A fork of the `tracing` crate adding support for serializing fields
+through `serde` using the `@` prefix. Enable the `serde` feature on
+`tracing`, then values and inline expressions can be recorded explicitly:
+
+```rust
+tracing::info!(data = @vec![1u64, 2, 3], "...");
+```
+
+This will invoke `record_serde` which subscribers can hook into.
+
+---
+
 ![Tracing — Structured, application-level diagnostics][splash]
 
 [splash]: https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/splash.svg

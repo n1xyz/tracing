@@ -63,6 +63,7 @@ std = ["tracing-core/std"]
 log-always = ["log"]
 attributes = ["tracing-attributes"]
 valuable = ["tracing-core/valuable"]
+serde = ["tracing-core/serde"]
 
 [[bench]]
 name = "baseline"
