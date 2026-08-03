@@ -1,3 +1,19 @@
+A fork of the `tracing` crate adding support for serializing fields
+through `serde`. Example:
+
+```rust
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub struct Id(u64);
+
+tracing::info!(x = Id(0), "...");
+```
+
+This will invoke `record_serde` which subscribers can hook into to
+forward JSON-serializable data.
+
+---
+
 ![Tracing — Structured, application-level diagnostics][splash]
 
 [splash]: https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/splash.svg

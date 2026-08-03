@@ -393,6 +393,14 @@ impl<S> Visit for SerdeMapVisitor<S>
 where
     S: SerializeMap,
 {
+    fn record_serde(&mut self, field: &Field, value: &tracing_core::field::SerdeValue<'_>) {
+        if self.state.is_ok() {
+            self.state = self
+                .serializer
+                .serialize_entry(field.name(), value.as_serialize());
+        }
+    }
+
     #[cfg(all(tracing_unstable, feature = "valuable"))]
     #[cfg_attr(docsrs, doc(cfg(all(tracing_unstable, feature = "valuable"))))]
     fn record_value(&mut self, field: &Field, value: valuable_crate::Value<'_>) {
@@ -455,6 +463,14 @@ impl<S> Visit for SerdeStructVisitor<S>
 where
     S: SerializeStruct,
 {
+    fn record_serde(&mut self, field: &Field, value: &tracing_core::field::SerdeValue<'_>) {
+        if self.state.is_ok() {
+            self.state = self
+                .serializer
+                .serialize_field(field.name(), value.as_serialize());
+        }
+    }
+
     #[cfg(all(tracing_unstable, feature = "valuable"))]
     #[cfg_attr(docsrs, doc(cfg(all(tracing_unstable, feature = "valuable"))))]
     fn record_value(&mut self, field: &Field, value: valuable_crate::Value<'_>) {

@@ -2811,6 +2811,15 @@ macro_rules! level_enabled {
 
 #[doc(hidden)]
 #[macro_export]
+macro_rules! __tracing_capture_value {
+    ($value:expr) => {{
+        use $crate::field::capture::{CaptureSerde as _, CaptureValue as _};
+        (&&$value).__tracing_capture_value()
+    }};
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! valueset_all {
 
     // === base case ===
@@ -2839,13 +2848,13 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, $($k:ident).+ = $val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
     (@ { $(,)* $($out:expr),* }, $($k:ident).+, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$($k).+ as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($($k).+) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
@@ -2873,12 +2882,12 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, $($k:ident).+ = $val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, $($k:ident).+) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$($k).+ as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($($k).+) as &dyn $crate::field::Value)) },
         )
     };
     (@ { $(,)* $($out:expr),* }, ?$($k:ident).+) => {
@@ -2907,7 +2916,7 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, $k:literal = $val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
@@ -2923,7 +2932,7 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, $k:literal = $val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, ($crate::__macro_support::Option::Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, ($crate::__macro_support::Option::Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
         )
     };
 
@@ -2942,7 +2951,7 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, (Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
             $($rest)*
         )
     };
@@ -2958,7 +2967,7 @@ macro_rules! valueset_all {
     };
     (@ { $(,)* $($out:expr),* }, { $k:expr } = $val:expr) => {
         $crate::valueset_all!(
-            @ { $($out),*, (Some(&$val as &dyn $crate::field::Value)) },
+            @ { $($out),*, (Some(&$crate::__tracing_capture_value!($val) as &dyn $crate::field::Value)) },
         )
     };
 
@@ -3017,13 +3026,13 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = $val:expr, $($rest:tt)*) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $val) },
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::__tracing_capture_value!($val)) },
             $($rest)*
         )
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+, $($rest:tt)*) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $($k).+) },
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::__tracing_capture_value!($($k).+)) },
             $($rest)*
         )
     };
@@ -3051,12 +3060,12 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+ = $val:expr) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $val) },
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::__tracing_capture_value!($val)) },
         )
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $($k:ident).+) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $($k).+) },
+            @ $fields, { $(($field, $out)),*, ($crate::__tracing_stringify!($($k).+), $crate::__tracing_capture_value!($($k).+)) },
         )
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, ?$($k:ident).+) => {
@@ -3085,7 +3094,7 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = $val:expr, $($rest:tt)*) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($k, $val) },
+            @ $fields, { $(($field, $out)),*, ($k, $crate::__tracing_capture_value!($val)) },
             $($rest)*
         )
     };
@@ -3101,7 +3110,7 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, $k:literal = $val:expr) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($k, $val) },
+            @ $fields, { $(($field, $out)),*, ($k, $crate::__tracing_capture_value!($val)) },
         )
     };
 
@@ -3120,7 +3129,7 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = $val:expr, $($rest:tt)*) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($k, $val) },
+            @ $fields, { $(($field, $out)),*, ($k, $crate::__tracing_capture_value!($val)) },
             $($rest)*
         )
     };
@@ -3136,7 +3145,7 @@ macro_rules! valueset {
     };
     (@ $fields:expr, { $(,)* $(($field:expr, $out:expr)),* }, { $k:expr } = $val:expr) => {
         $crate::valueset!(
-            @ $fields, { $(($field, $out)),*, ($k, $val) },
+            @ $fields, { $(($field, $out)),*, ($k, $crate::__tracing_capture_value!($val)) },
         )
     };
 

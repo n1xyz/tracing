@@ -273,6 +273,16 @@ pub struct Iter {
 /// [set of `Value`s added to a `Span`]: super::subscriber::Subscriber::record
 /// [`Event`]: super::event::Event
 pub trait Visit {
+    /// Visits a value implementing `serde::Serialize`.
+    ///
+    /// Visitors that do not support structured serialization record the value
+    /// using its `fmt::Debug` implementation.
+    #[cfg(feature = "serde")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+    fn record_serde(&mut self, field: &Field, value: &SerdeValue<'_>) {
+        self.record_debug(field, value)
+    }
+
     /// Visits an arbitrary type implementing the [`valuable`] crate's `Valuable` trait.
     ///
     /// [`valuable`]: https://docs.rs/valuable
@@ -363,6 +373,29 @@ pub struct DisplayValue<T: fmt::Display>(T);
 #[derive(Clone)]
 pub struct DebugValue<T: fmt::Debug>(T);
 
+/// A field value selected automatically by the instrumentation macros.
+#[doc(hidden)]
+pub struct CapturedValue<'a> {
+    kind: CapturedKind<'a>,
+}
+
+enum CapturedKind<'a> {
+    Value {
+        value: &'a dyn Value,
+        debug: &'a dyn fmt::Debug,
+    },
+    #[cfg(feature = "serde")]
+    Serde(SerdeValue<'a>),
+}
+
+/// A `Value` which can be recorded using `serde::Serialize`.
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub struct SerdeValue<'a> {
+    value: &'a dyn erased_serde::Serialize,
+    debug: &'a dyn fmt::Debug,
+}
+
 /// Wraps a type implementing `fmt::Display` as a `Value` that can be
 /// recorded using its `Display` implementation.
 pub fn display<T>(t: T) -> DisplayValue<T>
@@ -379,6 +412,28 @@ where
     T: fmt::Debug,
 {
     DebugValue(t)
+}
+
+/// Wraps a value implementing `serde::Serialize` and `fmt::Debug` as a
+/// structured field value.
+#[cfg(feature = "serde")]
+#[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
+pub fn serde<T>(value: &T) -> SerdeValue<'_>
+where
+    T: erased_serde::Serialize + fmt::Debug,
+{
+    SerdeValue {
+        value,
+        debug: value,
+    }
+}
+
+#[cfg(feature = "serde")]
+impl SerdeValue<'_> {
+    /// Returns this value as an object-safe `serde::Serialize` trait object.
+    pub fn as_serialize(&self) -> &dyn erased_serde::Serialize {
+        self.value
+    }
 }
 
 /// Wraps a type implementing [`Valuable`] as a `Value` that
@@ -753,6 +808,91 @@ where
 impl<T: fmt::Debug> fmt::Debug for DebugValue<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+// ===== impl CapturedValue =====
+
+impl crate::sealed::Sealed for CapturedValue<'_> {}
+
+impl Value for CapturedValue<'_> {
+    fn record(&self, key: &Field, visitor: &mut dyn Visit) {
+        match &self.kind {
+            CapturedKind::Value { value, .. } => value.record(key, visitor),
+            #[cfg(feature = "serde")]
+            CapturedKind::Serde(value) => value.record(key, visitor),
+        }
+    }
+}
+
+impl fmt::Debug for CapturedValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            CapturedKind::Value { debug, .. } => debug.fmt(f),
+            #[cfg(feature = "serde")]
+            CapturedKind::Serde(value) => value.fmt(f),
+        }
+    }
+}
+
+/// Implementation details for automatic field-value capture.
+#[doc(hidden)]
+pub mod capture {
+    use super::{CapturedKind, CapturedValue, Value};
+    use core::fmt;
+
+    /// Captures an existing `tracing` field value.
+    pub trait CaptureValue {
+        /// Captures this value without changing its typed recording behavior.
+        fn __tracing_capture_value(&self) -> CapturedValue<'_>;
+    }
+
+    impl<T: Value + fmt::Debug> CaptureValue for &T {
+        fn __tracing_capture_value(&self) -> CapturedValue<'_> {
+            CapturedValue {
+                kind: CapturedKind::Value {
+                    value: *self,
+                    debug: *self,
+                },
+            }
+        }
+    }
+
+    /// Captures a serializable value when it is not already a `tracing` value.
+    pub trait CaptureSerde {
+        /// Captures this value through its `serde::Serialize` implementation.
+        fn __tracing_capture_value(&self) -> CapturedValue<'_>;
+    }
+
+    #[cfg(feature = "serde")]
+    impl<T> CaptureSerde for &&T
+    where
+        T: erased_serde::Serialize + fmt::Debug,
+    {
+        fn __tracing_capture_value(&self) -> CapturedValue<'_> {
+            CapturedValue {
+                kind: CapturedKind::Serde(super::serde(**self)),
+            }
+        }
+    }
+}
+
+// ===== impl SerdeValue =====
+
+#[cfg(feature = "serde")]
+impl crate::sealed::Sealed for SerdeValue<'_> {}
+
+#[cfg(feature = "serde")]
+impl Value for SerdeValue<'_> {
+    fn record(&self, key: &Field, visitor: &mut dyn Visit) {
+        visitor.record_serde(key, self)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl fmt::Debug for SerdeValue<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.debug.fmt(f)
     }
 }
 
@@ -1217,6 +1357,42 @@ mod test {
         fn metadata(&self) -> &Metadata<'_> {
             &TEST_META_2
         }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn automatic_capture_prefers_typed_values_over_serde() {
+        #[allow(unused_imports)]
+        use super::capture::{CaptureSerde as _, CaptureValue as _};
+
+        struct KindVisitor {
+            typed: bool,
+            serde: bool,
+        }
+
+        impl Visit for KindVisitor {
+            fn record_u64(&mut self, _: &Field, _: u64) {
+                self.typed = true;
+            }
+
+            fn record_serde(&mut self, _: &Field, _: &SerdeValue<'_>) {
+                self.serde = true;
+            }
+
+            fn record_debug(&mut self, _: &Field, _: &dyn fmt::Debug) {}
+        }
+
+        let value = 42_u64;
+        let value = &value;
+        let captured = (&value).__tracing_capture_value();
+        let mut visitor = KindVisitor {
+            typed: false,
+            serde: false,
+        };
+        captured.record(&TEST_META_1.fields().field("foo").unwrap(), &mut visitor);
+
+        assert!(visitor.typed);
+        assert!(!visitor.serde);
     }
 
     #[test]

@@ -477,6 +477,12 @@ impl crate::field::VisitOutput<fmt::Result> for JsonVisitor<'_> {
 }
 
 impl field::Visit for JsonVisitor<'_> {
+    fn record_serde(&mut self, field: &Field, value: &field::SerdeValue<'_>) {
+        let value = serde_json::to_value(value.as_serialize())
+            .unwrap_or_else(|_| serde_json::Value::from(format!("{:?}", value)));
+        self.values.insert(field.name(), value);
+    }
+
     #[cfg(all(tracing_unstable, feature = "valuable"))]
     fn record_value(&mut self, field: &Field, value: valuable_crate::Value<'_>) {
         let value = match serde_json::to_value(valuable_serde::Serializable::new(value)) {
@@ -586,6 +592,33 @@ mod test {
             );
             let _guard = span.enter();
             tracing::info!("some json test");
+        });
+    }
+
+    #[test]
+    fn json_serializes_bare_structured_fields() {
+        let expected =
+            "{\"timestamp\":\"fake time\",\"level\":\"INFO\",\"span\":{\"payload\":{\"kind\":\"span\",\"values\":[1,2]},\"name\":\"json_span\"},\"target\":\"tracing_subscriber::fmt::format::json::test\",\"fields\":{\"payload\":{\"kind\":\"event\",\"values\":[3,4]}}}\n";
+        let subscriber = subscriber()
+            .flatten_event(false)
+            .with_current_span(true)
+            .with_span_list(false);
+        test_json(expected, subscriber, || {
+            let span_payload = serde_json::json!({"kind": "span", "values": [1, 2]});
+            let event_payload = serde_json::json!({"kind": "event", "values": [3, 4]});
+            let span = tracing::info_span!("json_span", payload = span_payload);
+            let _guard = span.enter();
+            tracing::info!(payload = event_payload);
+        });
+    }
+
+    #[test]
+    fn json_debug_prefix_remains_debug() {
+        let expected =
+            "{\"timestamp\":\"fake time\",\"level\":\"INFO\",\"target\":\"tracing_subscriber::fmt::format::json::test\",\"fields\":{\"payload\":\"[1, 2]\"}}\n";
+        test_json(expected, subscriber(), || {
+            let payload = [1, 2];
+            tracing::info!(payload = ?payload);
         });
     }
 
