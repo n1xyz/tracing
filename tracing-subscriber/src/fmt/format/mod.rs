@@ -1261,6 +1261,20 @@ impl<'a> DefaultVisitor<'a> {
 }
 
 impl field::Visit for DefaultVisitor<'_> {
+    #[cfg(feature = "serde")]
+    fn record_serde(&mut self, field: &Field, value: &field::SerdeValue<'_>) {
+        struct JsonDebug<'a>(&'a str);
+        impl fmt::Debug for JsonDebug<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        match serde_json::to_string(value.as_serialize()) {
+            Ok(json) => self.record_debug(field, &JsonDebug(&json)),
+            Err(_) => self.record_debug(field, value),
+        }
+    }
+
     fn record_str(&mut self, field: &Field, value: &str) {
         if self.result.is_err() {
             return;

@@ -179,28 +179,28 @@ impl Parse for EventArgs {
         let content;
         let _ = syn::parenthesized!(content in input);
         let mut result = Self::default();
-        let mut parse_one_arg =
-            || {
-                let lookahead = content.lookahead1();
-                if lookahead.peek(kw::level) {
-                    if result.level.is_some() {
-                        return Err(content.error("expected only a single `level` argument"));
-                    }
-                    result.level = Some(content.parse()?);
-                } else if result.mode != FormatMode::default() {
-                    return Err(content.error("expected only a single format argument"));
-                } else if let Some(ident) = content.parse::<Option<Ident>>()? {
-                    match ident.to_string().as_str() {
-                        "Debug" => result.mode = FormatMode::Debug,
-                        "Display" => result.mode = FormatMode::Display,
-                        _ => return Err(syn::Error::new(
-                            ident.span(),
-                            "unknown event formatting mode, expected either `Debug` or `Display`",
-                        )),
-                    }
+        let mut parse_one_arg = || {
+            let lookahead = content.lookahead1();
+            if lookahead.peek(kw::level) {
+                if result.level.is_some() {
+                    return Err(content.error("expected only a single `level` argument"));
                 }
-                Ok(())
-            };
+                result.level = Some(content.parse()?);
+            } else if result.mode != FormatMode::default() {
+                return Err(content.error("expected only a single format argument"));
+            } else if let Some(ident) = content.parse::<Option<Ident>>()? {
+                match ident.to_string().as_str() {
+                    "Debug" => result.mode = FormatMode::Debug,
+                    "Display" => result.mode = FormatMode::Display,
+                    "Serde" => result.mode = FormatMode::Serde,
+                    _ => return Err(syn::Error::new(
+                        ident.span(),
+                        "unknown event formatting mode, expected `Debug`, `Display`, or `Serde`",
+                    )),
+                }
+            }
+            Ok(())
+        };
         parse_one_arg()?;
         if !content.is_empty() {
             if content.lookahead1().peek(Token![,]) {
@@ -301,6 +301,7 @@ pub(crate) enum FormatMode {
     Default,
     Display,
     Debug,
+    Serde,
 }
 
 #[derive(Clone, Debug)]
@@ -317,6 +318,7 @@ pub(crate) struct Field {
 pub(crate) enum FieldKind {
     Debug,
     Display,
+    Serde,
     Value,
 }
 
@@ -362,6 +364,9 @@ impl Parse for Field {
         } else if input.peek(Token![?]) {
             input.parse::<Token![?]>()?;
             kind = FieldKind::Debug;
+        } else if input.peek(Token![@]) {
+            input.parse::<Token![@]>()?;
+            kind = FieldKind::Serde;
         };
         // Parse name as either an expr between braces or a dotted identifier.
         let name = if input.peek(syn::token::Brace) {
@@ -383,6 +388,9 @@ impl Parse for Field {
             } else if input.peek(Token![?]) {
                 input.parse::<Token![?]>()?;
                 kind = FieldKind::Debug;
+            } else if input.peek(Token![@]) {
+                input.parse::<Token![@]>()?;
+                kind = FieldKind::Serde;
             };
             Some(input.parse()?)
         } else {
@@ -420,6 +428,7 @@ impl ToTokens for FieldKind {
         match self {
             FieldKind::Debug => tokens.extend(quote! { ? }),
             FieldKind::Display => tokens.extend(quote! { % }),
+            FieldKind::Serde => tokens.extend(quote! { @ }),
             _ => {}
         }
     }
